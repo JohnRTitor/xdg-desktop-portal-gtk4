@@ -1,7 +1,7 @@
 use {
+    crate::locking::UnpoisonedMutex,
     futures_util::stream::StreamExt,
     gtk4::gio::Cancellable,
-    parking_lot::Mutex,
     smallvec::SmallVec,
     std::{
         collections::HashMap,
@@ -10,7 +10,7 @@ use {
         fs::{self, File},
         io,
         path::{Path, PathBuf},
-        sync::{Arc, LazyLock, OnceLock, Weak},
+        sync::{Arc, LazyLock, Mutex, OnceLock, Weak},
         time::{SystemTime, UNIX_EPOCH},
     },
     tokio::{runtime::Handle, task::spawn_blocking},
@@ -279,7 +279,7 @@ pub type ReverseMapType = Arc<Mutex<HashMap<u32, Arc<NotificationTarget>>>>;
 /// Looks up the host notification ID for `(app_id, portal_id)` without allocating.
 fn active_id(active: &ActiveNotifications, app_id: &str, portal_id: &str) -> Option<u32> {
     active
-        .lock()
+        .unpoisoned_lock()
         .get(app_id)
         .and_then(|by_portal| by_portal.get(portal_id))
         .copied()
@@ -295,7 +295,7 @@ fn remove_active_notification(
     app_id: &str,
     portal_id: &str,
 ) -> Option<u32> {
-    let mut lock = active.lock();
+    let mut lock = active.unpoisoned_lock();
     let removed = lock.get_mut(app_id)?.remove(portal_id);
     if removed.is_some() && lock[app_id].is_empty() {
         lock.remove(app_id);
@@ -326,11 +326,11 @@ fn register_notification(
 ) -> Arc<NotifKey> {
     let key = Arc::new(NotifKey::new(app_id, portal_id));
     active
-        .lock()
+        .unpoisoned_lock()
         .entry(key.app_id.clone())
         .or_default()
         .insert(key.portal_id.clone(), fdo_id);
-    reverse.lock().insert(
+    reverse.unpoisoned_lock().insert(
         fdo_id,
         Arc::new(NotificationTarget {
             key: key.clone(),
@@ -375,7 +375,7 @@ fn apply_notify_result<E>(
         // a different one while `Notify` was in flight. Only retire the entry
         // if it still belongs to this caller; otherwise we would delete the new
         // owner's routing state.
-        let mut reverse_lock = reverse.lock();
+        let mut reverse_lock = reverse.unpoisoned_lock();
         let still_ours = reverse_lock.get(&replaces_id).is_some_and(|target| {
             target.key.app_id.as_ref() == app_id && target.key.portal_id.as_ref() == portal_id
         });
@@ -407,11 +407,11 @@ fn retire_closed_notification(
     active: &ActiveNotifications,
     fdo_id: u32,
 ) -> bool {
-    let Some(target) = reverse.lock().remove(&fdo_id) else {
+    let Some(target) = reverse.unpoisoned_lock().remove(&fdo_id) else {
         return false;
     };
     let key = target.key.clone();
-    let mut lock = active.lock();
+    let mut lock = active.unpoisoned_lock();
     let Some(by_portal) = lock.get_mut(key.app_id.as_ref()) else {
         return false;
     };
@@ -1019,7 +1019,7 @@ async fn listen_for_server_signals(
                     tracing::warn!("Failed to deserialize ActivationToken signal body");
                     continue;
                 };
-                if let Some(target) = reverse_map.lock().get(&id).cloned() {
+                if let Some(target) = reverse_map.unpoisoned_lock().get(&id).cloned() {
                     activation_tokens.insert(id, (Arc::downgrade(&target), token));
                 } else {
                     // No live notification owns this ID (it was replaced with a
@@ -1033,7 +1033,7 @@ async fn listen_for_server_signals(
                     tracing::warn!("Failed to deserialize ActionInvoked signal body");
                     continue;
                 };
-                let target = reverse_map.lock().get(&id).cloned();
+                let target = reverse_map.unpoisoned_lock().get(&id).cloned();
                 let token = match activation_tokens.remove(&id) {
                     Some((issued_for, token)) if token_belongs_to(&issued_for, target.as_ref()) => {
                         Some(token)
@@ -1415,7 +1415,7 @@ mod notification_map_tests {
         );
 
         assert_eq!(active_id(&active, &key.app_id, &key.portal_id), Some(42));
-        let reverse_lock = reverse.lock();
+        let reverse_lock = reverse.unpoisoned_lock();
         let target = reverse_lock.get(&42).expect("reverse entry must exist");
         assert!(
             Arc::ptr_eq(&key, &target.key),
@@ -1438,8 +1438,14 @@ mod notification_map_tests {
         );
 
         assert!(retire_closed_notification(&reverse, &active, 42));
-        assert!(active.lock().is_empty(), "forward entry must be gone");
-        assert!(reverse.lock().is_empty(), "reverse entry must be gone");
+        assert!(
+            active.unpoisoned_lock().is_empty(),
+            "forward entry must be gone"
+        );
+        assert!(
+            reverse.unpoisoned_lock().is_empty(),
+            "reverse entry must be gone"
+        );
     }
 
     /// The race the guard exists for: the host replaces a notification and then
@@ -1479,8 +1485,8 @@ mod notification_map_tests {
             Some(99),
             "the live mapping must survive"
         );
-        assert!(reverse.lock().contains_key(&99));
-        assert!(!reverse.lock().contains_key(&42));
+        assert!(reverse.unpoisoned_lock().contains_key(&99));
+        assert!(!reverse.unpoisoned_lock().contains_key(&42));
     }
 
     #[test]
@@ -1497,8 +1503,8 @@ mod notification_map_tests {
             None,
         );
         assert!(!retire_closed_notification(&reverse, &active, 1234));
-        assert_eq!(active.lock().len(), 1);
-        assert_eq!(reverse.lock().len(), 1);
+        assert_eq!(active.unpoisoned_lock().len(), 1);
+        assert_eq!(reverse.unpoisoned_lock().len(), 1);
     }
 
     fn staged_sound() -> Arc<TempSoundFile> {
@@ -1539,7 +1545,7 @@ mod notification_map_tests {
 
         assert_eq!(active_id(&active, "org.example.A", "1"), Some(42));
         assert_eq!(active_id(&active, "org.example.B", "2"), Some(99));
-        let lock = reverse.lock();
+        let lock = reverse.unpoisoned_lock();
         assert_eq!(lock.len(), 2, "the recycled id's new owner must survive");
         assert_eq!(lock[&42].key.app_id.as_ref(), "org.example.A");
         assert_eq!(
@@ -1573,7 +1579,7 @@ mod notification_map_tests {
         );
         assert_eq!(active_id(&active, "org.example.A", "1"), Some(42));
         assert_eq!(active_id(&active, "org.example.A", "2"), Some(99));
-        assert_eq!(reverse.lock().len(), 2);
+        assert_eq!(reverse.unpoisoned_lock().len(), 2);
     }
 
     /// A failed `Notify` leaves the old host notification live, so both maps
@@ -1606,7 +1612,7 @@ mod notification_map_tests {
         );
 
         assert_eq!(active_id(&active, "org.example.App", "7"), Some(42));
-        let lock = reverse.lock();
+        let lock = reverse.unpoisoned_lock();
         assert_eq!(lock.len(), 1);
         assert_eq!(lock[&42].default_action.as_deref(), Some("old-action"));
         assert_eq!(
@@ -1646,7 +1652,7 @@ mod notification_map_tests {
         );
 
         assert_eq!(active_id(&active, "org.example.App", "7"), Some(99));
-        let lock = reverse.lock();
+        let lock = reverse.unpoisoned_lock();
         assert!(!lock.contains_key(&42), "the superseded entry must be gone");
         assert_eq!(lock.len(), 1);
         assert_eq!(lock[&99].default_action.as_deref(), Some("new-action"));
@@ -1688,7 +1694,7 @@ mod notification_map_tests {
         );
 
         assert_eq!(active_id(&active, "org.example.App", "7"), Some(42));
-        let lock = reverse.lock();
+        let lock = reverse.unpoisoned_lock();
         assert_eq!(lock.len(), 1);
         assert_eq!(
             lock[&42].default_action.as_deref(),
@@ -1727,7 +1733,7 @@ mod notification_map_tests {
 
         assert!(retire_closed_notification(&reverse, &active, 42));
         assert!(
-            !reverse.lock().contains_key(&42),
+            !reverse.unpoisoned_lock().contains_key(&42),
             "retiring must drop the target, releasing its Arc<TempSoundFile>"
         );
         assert_eq!(
@@ -1788,7 +1794,11 @@ mod notification_map_tests {
                 "{app_id:?}/{portal_id:?} must not match",
             );
         }
-        assert_eq!(active.lock().len(), 1, "failed lookups must not remove");
+        assert_eq!(
+            active.unpoisoned_lock().len(),
+            1,
+            "failed lookups must not remove"
+        );
     }
 
     #[test]
@@ -1854,7 +1864,7 @@ mod notification_map_tests {
 
         assert!(remove_active_notification(&active, "org.example.A", "1").is_some());
         {
-            let lock = active.lock();
+            let lock = active.unpoisoned_lock();
             assert!(
                 !lock.contains_key("org.example.A"),
                 "an emptied app must not keep an empty inner map"

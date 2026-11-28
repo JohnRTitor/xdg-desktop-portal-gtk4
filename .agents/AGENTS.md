@@ -42,8 +42,8 @@ Useful when debugging with `ps -L`, `gdb`, or similar. Thread names are chosen b
 ## Code Style
 
 - Use `let-else` statements and `if let ... && let ...` chains to flatten nested control flow and reduce indentation.
-- Use `parking_lot::Mutex` (not `tokio::sync::Mutex` or `std::sync::Mutex`) for shared state since lock durations are microscopic.
-- **Fail-Fast:** Systemd will cleanly restart the daemon on panic. `parking_lot::Mutex` does not implement lock poisoning, so there is no need to unwrap results or handle `PoisonError`.
+- Use `std::sync::Mutex`/`RwLock` (not `tokio::sync::Mutex`) for shared state since lock durations are microscopic. Acquire locks through the `unpoisoned_lock`/`unpoisoned_read`/`unpoisoned_write` helpers in `src/locking.rs` instead of unwrapping lock results directly.
+- **Fail-Fast:** Systemd will cleanly restart the daemon on panic and release builds use `panic = "abort"`. The helpers recover from poisoning so debug/test behaviour matches a non-poisoning mutex, while avoiding a per-call-site `#[track_caller]` panic-location record that would inflate the release binary.
 - **Never hold a `MutexGuard` across an `.await` point.** Scope the guard inside a separate block if necessary.
 - Group related magic values and repeated string literals into constants.
 - Prefer iterator chains (`.map().filter().collect()`) over manual for-loops allocating into a `Vec`.

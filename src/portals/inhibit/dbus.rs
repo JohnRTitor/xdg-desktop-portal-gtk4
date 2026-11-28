@@ -1,11 +1,10 @@
 use {
-    crate::core::session::Session,
+    crate::{core::session::Session, locking::UnpoisonedMutex},
     futures_util::stream::StreamExt,
-    parking_lot::Mutex,
     std::{
         collections::HashMap,
         sync::{
-            Arc, OnceLock,
+            Arc, Mutex, OnceLock,
             atomic::{AtomicBool, Ordering},
         },
     },
@@ -354,7 +353,7 @@ impl Inhibit {
         }
 
         self.active_monitors
-            .lock()
+            .unpoisoned_lock()
             .insert(handle.clone(), Arc::new(session_handle.clone()));
 
         let handle_clone = handle.clone();
@@ -373,7 +372,7 @@ impl Inhibit {
                 _ = cancel_notify.notified() => {}
             }
 
-            monitors_clone.lock().remove(&handle_clone);
+            monitors_clone.unpoisoned_lock().remove(&handle_clone);
             session_manager_clone.unregister(
                 &app_id_clone,
                 &sender_owned,
@@ -428,8 +427,11 @@ impl Inhibit {
                     // signal emission below is awaited, and holding a guard
                     // across an await is not allowed. Collecting keeps each
                     // element to a single pointer.
-                    let sessions: Vec<Arc<OwnedObjectPath>> =
-                        active_monitors_clone.lock().values().cloned().collect();
+                    let sessions: Vec<Arc<OwnedObjectPath>> = active_monitors_clone
+                        .unpoisoned_lock()
+                        .values()
+                        .cloned()
+                        .collect();
 
                     for session_h in sessions {
                         let _ = Self::state_changed(iface_ref.signal_emitter(), &session_h, &state)
@@ -462,7 +464,7 @@ impl Inhibit {
     async fn query_end_response(&self, session_handle: OwnedObjectPath) -> fdo::Result<()> {
         let known = self
             .active_monitors
-            .lock()
+            .unpoisoned_lock()
             .values()
             .any(|s| s.as_str() == session_handle.as_str());
         if known {
@@ -641,7 +643,7 @@ mod monitor_tests {
     /// Mirrors the broadcast in `create_monitor`: collect the session handles
     /// under the lock, then iterate them after releasing it.
     fn broadcast_sessions(monitors: &Monitors) -> Vec<Arc<OwnedObjectPath>> {
-        monitors.lock().values().cloned().collect()
+        monitors.unpoisoned_lock().values().cloned().collect()
     }
 
     #[test]
@@ -666,7 +668,7 @@ mod monitor_tests {
     fn a_removed_monitor_stops_receiving() {
         let monitors = monitors_with(2);
         let doomed = OwnedObjectPath::try_from("/request/monitor/0").unwrap();
-        assert!(monitors.lock().remove(&doomed).is_some());
+        assert!(monitors.unpoisoned_lock().remove(&doomed).is_some());
 
         let sessions = broadcast_sessions(&monitors);
         assert_eq!(sessions.len(), 1);
@@ -719,7 +721,7 @@ mod monitor_tests {
     fn cloning_a_monitor_handle_is_a_refcount_bump() {
         let monitors = monitors_with(1);
         let original = {
-            let lock = monitors.lock();
+            let lock = monitors.unpoisoned_lock();
             lock.values().next().expect("one monitor").clone()
         };
 

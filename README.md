@@ -189,7 +189,7 @@ sequenceDiagram
 - **`std::sync::mpsc`**: Used during startup to block the main thread until the Tokio thread successfully acquires the D-Bus name.
 - **`tokio::sync::oneshot`**: Used for transferring results from the GTK thread back to Tokio, and for passing shutdown/cancellation signals.
 - **`tokio::sync::mpsc::unbounded_channel`**: Used by `UiProxy` to queue closures for the GTK main loop.
-- **`parking_lot::Mutex`**: Used for shared synchronous state (like session tracking), minimizing lock overhead in a fail-fast architecture without lock poisoning.
+- **`std::sync::Mutex`/`RwLock`**: Used for shared synchronous state (like session tracking). Locks are acquired via the helpers in `src/locking.rs`, which recover from poisoning; on Linux the futex-based std mutex also keeps the release binary smaller than parking_lot.
 
 ### Design Rationale
 

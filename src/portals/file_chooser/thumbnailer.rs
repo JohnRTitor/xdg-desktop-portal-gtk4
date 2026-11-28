@@ -12,6 +12,7 @@
 //! single in-process image decode cannot be interrupted mid-call.
 
 use {
+    crate::locking::UnpoisonedMutex,
     gtk4::{
         FileChooserDialog, Widget,
         ffi::GtkWidget,
@@ -23,7 +24,6 @@ use {
         glib::{self, MainContext, prelude::ToVariant, translate::ToGlibPtr},
         prelude::{Cast, ListModelExt, ObjectExt, WidgetExt},
     },
-    parking_lot::Mutex,
     std::{
         collections::{HashMap, HashSet},
         env,
@@ -34,7 +34,7 @@ use {
         process::{Command, Stdio},
         str::from_utf8,
         sync::{
-            Arc, LazyLock,
+            Arc, LazyLock, Mutex,
             atomic::{AtomicBool, Ordering},
         },
         thread,
@@ -1306,7 +1306,7 @@ impl ThumbnailCoordinator {
         }
 
         {
-            let mut set = self.in_flight.lock();
+            let mut set = self.in_flight.unpoisoned_lock();
             if let Some(existing) = set.get(&file_path) {
                 if !existing.is_cancelled() {
                     return; // Already in flight for an active dialog
@@ -1332,7 +1332,7 @@ impl ThumbnailCoordinator {
                 };
 
                 let removed_own_entry = {
-                    let mut set = inflight.lock();
+                    let mut set = inflight.unpoisoned_lock();
                     if set.get(&path).is_some_and(|owner| owner.same(&cancel)) {
                         set.remove(&path);
                         true
@@ -1340,8 +1340,9 @@ impl ThumbnailCoordinator {
                         false
                     }
                 };
-                let should_trim =
-                    removed_own_entry && inflight.lock().is_empty() && cancel.is_cancelled();
+                let should_trim = removed_own_entry
+                    && inflight.unpoisoned_lock().is_empty()
+                    && cancel.is_cancelled();
                 if should_trim {
                     // All work for the cancelled dialog has finished. Freeing
                     // the arenas from the worker thread is safe, but bounce to
@@ -1363,7 +1364,7 @@ impl ThumbnailCoordinator {
             .is_err()
         {
             let removed_own_entry = {
-                let mut set = self.in_flight.lock();
+                let mut set = self.in_flight.unpoisoned_lock();
                 if set
                     .get(&file_path)
                     .is_some_and(|owner| owner.same(&failed_cancel))
@@ -1375,7 +1376,7 @@ impl ThumbnailCoordinator {
                 }
             };
             let should_trim = removed_own_entry
-                && self.in_flight.lock().is_empty()
+                && self.in_flight.unpoisoned_lock().is_empty()
                 && failed_cancel.is_cancelled();
             if should_trim {
                 schedule_trim();
@@ -1440,7 +1441,7 @@ impl ViewWatcher {
         let name = root.type_().name();
         if name == "GtkGridView" || name == "GtkColumnView" {
             let view_ptr = ToGlibPtr::<*mut GtkWidget>::to_glib_none(root).0 as usize;
-            if self.attached_views.lock().insert(view_ptr) {
+            if self.attached_views.unpoisoned_lock().insert(view_ptr) {
                 let this = self.clone();
                 this.connect_model(root);
 
@@ -1454,7 +1455,7 @@ impl ViewWatcher {
 
         if name == "GtkStack" {
             let stack_ptr = ToGlibPtr::<*mut GtkWidget>::to_glib_none(root).0 as usize;
-            if self.attached_stacks.lock().insert(stack_ptr) {
+            if self.attached_stacks.unpoisoned_lock().insert(stack_ptr) {
                 let this_stack = self.clone();
                 root.connect_notify(Some("visible-child"), move |stack, _| {
                     this_stack.attach(stack);
@@ -1474,7 +1475,7 @@ impl ViewWatcher {
             return;
         };
         let model_ptr = ToGlibPtr::<*mut GListModel>::to_glib_none(&model).0 as usize;
-        if !self.attached_models.lock().insert(model_ptr) {
+        if !self.attached_models.unpoisoned_lock().insert(model_ptr) {
             return;
         }
 

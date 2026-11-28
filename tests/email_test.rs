@@ -1,7 +1,10 @@
+use xdg_desktop_portal_gtk4::locking::UnpoisonedMutex;
 mod common;
 use {
-    parking_lot::Mutex,
-    std::{collections::HashMap, sync::Arc},
+    std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    },
     xdg_desktop_portal_gtk4::portals::email::dbus::Email,
     zbus::{OwnedObjectPath, OwnedVariant, Variant, connection::Builder, proxy},
 };
@@ -35,7 +38,7 @@ async fn test_compose_email_dummy_ui() -> Result<(), Box<dyn std::error::Error>>
         .serve_at(
             "/org/freedesktop/portal/desktop",
             Email::with_launcher(sm, move |url, activation_token| {
-                *launched_by_launcher.lock() =
+                *launched_by_launcher.unpoisoned_lock() =
                     Some((url.to_owned(), activation_token.map(str::to_owned)));
                 Ok(())
             }),
@@ -59,7 +62,7 @@ async fn test_compose_email_dummy_ui() -> Result<(), Box<dyn std::error::Error>>
     assert_eq!(response, 0, "ComposeEmail must report success");
     assert!(results.is_empty(), "ComposeEmail has no results");
 
-    let launched = launched.lock();
+    let launched = launched.unpoisoned_lock();
     let (url, activation_token) = launched.as_ref().expect("launcher was not called");
     assert_eq!(url, "mailto:?subject=Hello");
     assert_eq!(activation_token.as_deref(), Some("token-1"));

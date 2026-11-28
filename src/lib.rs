@@ -1,5 +1,6 @@
 pub mod core;
 pub mod gui;
+pub mod locking;
 pub mod logging;
 pub mod portals;
 

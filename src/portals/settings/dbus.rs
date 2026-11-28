@@ -1,7 +1,13 @@
 use {
+    crate::locking::UnpoisonedRwLock,
     gtk4::gio::{Settings, SettingsSchemaSource},
-    parking_lot::RwLock,
-    std::{collections::HashMap, ffi::OsStr, mem, sync::Arc, time::Duration},
+    std::{
+        collections::HashMap,
+        ffi::OsStr,
+        mem,
+        sync::{Arc, RwLock},
+        time::Duration,
+    },
     zbus::{ObjectServer, OwnedVariant, Variant, fdo, interface, object_server::SignalEmitter},
 };
 
@@ -240,7 +246,7 @@ pub(crate) fn map_color_scheme(val: &str) -> u32 {
 #[interface(name = "org.freedesktop.impl.portal.Settings")]
 impl SettingsPortal {
     async fn read(&self, namespace: String, key: String) -> Result<OwnedVariant, fdo::Error> {
-        let state = self.aggregator.read();
+        let state = self.aggregator.unpoisoned_read();
         if let Some(val) = state.get(&namespace, &key) {
             Ok(val)
         } else {
@@ -253,7 +259,10 @@ impl SettingsPortal {
         &self,
         namespaces: Vec<String>,
     ) -> Result<HashMap<String, HashMap<String, OwnedVariant>>, fdo::Error> {
-        Ok(read_all_from_state(&self.aggregator.read(), &namespaces))
+        Ok(read_all_from_state(
+            &self.aggregator.unpoisoned_read(),
+            &namespaces,
+        ))
     }
 
     #[zbus(signal)]

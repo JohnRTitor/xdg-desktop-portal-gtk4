@@ -3,9 +3,12 @@ use {
     crate::{
         core::{request::run_request, response::Response},
         gui::UiProxy,
+        locking::UnpoisonedMutex,
     },
-    parking_lot::Mutex,
-    std::{collections::HashMap, sync::Arc},
+    std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    },
     tokio::sync::mpsc,
     zbus::{
         DeserializeDict, ObjectServer, OwnedObjectPath, SerializeDict, Type, fdo, interface,
@@ -58,7 +61,7 @@ pub struct AppChooser {
     ///
     /// # Threading & Locking
     ///
-    /// A `parking_lot::Mutex` is sufficient here (rather than RwLock or Tokio Mutex)
+    /// A `std::sync::Mutex` is sufficient here (rather than RwLock or Tokio Mutex)
     /// because insertion and removal only happen during setup and teardown, and
     /// we do not hold the lock across `.await` points.
     active_dialogs: Arc<Mutex<HashMap<OwnedObjectPath, mpsc::Sender<Vec<String>>>>>,
@@ -95,7 +98,7 @@ impl AppChooser {
 
         impl Drop for ActiveDialogGuard {
             fn drop(&mut self) {
-                let mut lock = self.active_dialogs.lock();
+                let mut lock = self.active_dialogs.unpoisoned_lock();
                 lock.remove(&self.handle);
             }
         }
@@ -110,7 +113,7 @@ impl AppChooser {
         };
 
         {
-            let mut lock = self.active_dialogs.lock();
+            let mut lock = self.active_dialogs.unpoisoned_lock();
             lock.insert(handle, update_sender);
         }
 
@@ -202,7 +205,7 @@ impl AppChooser {
         // thread cannot make the frontend's update silently disappear.
         let sender = self
             .active_dialogs
-            .lock()
+            .unpoisoned_lock()
             .get(&handle)
             .cloned()
             .ok_or_else(|| {
@@ -253,7 +256,7 @@ mod tests {
         let path = OwnedObjectPath::try_from("/test/handle").unwrap();
 
         {
-            let mut lock = chooser.active_dialogs.lock();
+            let mut lock = chooser.active_dialogs.unpoisoned_lock();
             lock.insert(path.clone(), sender);
         }
         let choices = vec!["choice1".into(), "choice2".into()];

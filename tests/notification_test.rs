@@ -1,10 +1,10 @@
+use xdg_desktop_portal_gtk4::locking::UnpoisonedMutex;
 mod common;
 use {
     futures_util::StreamExt,
-    parking_lot::Mutex,
     std::{
         collections::HashMap,
-        sync::{Arc, LazyLock},
+        sync::{Arc, LazyLock, Mutex},
         time::Duration,
     },
     xdg_desktop_portal_gtk4::portals::notification::dbus::Notification,
@@ -148,7 +148,7 @@ impl FakeServer {
         _expire_timeout: i32,
     ) -> u32 {
         if app_name == APP_ID {
-            self.actions.lock().push(actions);
+            self.actions.unpoisoned_lock().push(actions);
         }
         FAKE_ID
     }
@@ -192,7 +192,7 @@ struct FakeApp {
 impl FakeApp {
     fn activate(&self, platform_data: HashMap<String, OwnedVariant>) {
         self.calls
-            .lock()
+            .unpoisoned_lock()
             .push(("Activate", String::new(), Vec::new(), platform_data));
     }
 
@@ -202,9 +202,12 @@ impl FakeApp {
         parameter: Vec<OwnedVariant>,
         platform_data: HashMap<String, OwnedVariant>,
     ) {
-        self.calls
-            .lock()
-            .push(("ActivateAction", action_name, parameter, platform_data));
+        self.calls.unpoisoned_lock().push((
+            "ActivateAction",
+            action_name,
+            parameter,
+            platform_data,
+        ));
     }
 
     fn open(&self, _uris: Vec<String>, _platform_data: HashMap<String, OwnedVariant>) {}
@@ -317,7 +320,14 @@ async fn invoked_actions_reach_the_application() -> Result<(), Box<dyn std::erro
     ]);
     portal.add_notification(APP_ID, "n1", notification).await?;
 
-    let actions = wait_for(|| notified.lock().iter().find(|a| !a.is_empty()).cloned()).await;
+    let actions = wait_for(|| {
+        notified
+            .unpoisoned_lock()
+            .iter()
+            .find(|a| !a.is_empty())
+            .cloned()
+    })
+    .await;
     assert_eq!(
         actions,
         [
@@ -344,7 +354,7 @@ async fn invoked_actions_reach_the_application() -> Result<(), Box<dyn std::erro
     FakeServer::activation_token(emitter, FAKE_ID, "token-1").await?;
     FakeServer::action_invoked(emitter, FAKE_ID, "default").await?;
     let (method, name, parameter, platform_data) =
-        wait_for(|| app_calls.lock().first().cloned()).await;
+        wait_for(|| app_calls.unpoisoned_lock().first().cloned()).await;
     assert_eq!((method, name.as_str()), ("ActivateAction", "open"));
     assert_eq!(parameter, [owned(Variant::from(7u32))]);
     assert_eq!(
@@ -360,7 +370,7 @@ async fn invoked_actions_reach_the_application() -> Result<(), Box<dyn std::erro
     // already used up by the click above.
     FakeServer::action_invoked(emitter, FAKE_ID, "app.reply").await?;
     let (method, name, parameter, platform_data) =
-        wait_for(|| app_calls.lock().get(1).cloned()).await;
+        wait_for(|| app_calls.unpoisoned_lock().get(1).cloned()).await;
     assert_eq!((method, name.as_str()), ("ActivateAction", "reply"));
     assert_eq!(parameter, [owned(Variant::from("thread-7"))]);
     assert!(platform_data.is_empty());
@@ -368,7 +378,7 @@ async fn invoked_actions_reach_the_application() -> Result<(), Box<dyn std::erro
     // A button that isn't an exported action: the app is activated and the
     // portal signal names the action.
     FakeServer::action_invoked(emitter, FAKE_ID, "mark-read").await?;
-    let (method, ..) = wait_for(|| app_calls.lock().get(2).cloned()).await;
+    let (method, ..) = wait_for(|| app_calls.unpoisoned_lock().get(2).cloned()).await;
     assert_eq!(method, "Activate");
     let signal = tokio::time::timeout(Duration::from_secs(5), portal_signals.next())
         .await?

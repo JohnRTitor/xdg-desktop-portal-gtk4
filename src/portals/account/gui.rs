@@ -48,7 +48,8 @@ impl AccountUi {
                 "{} ({})",
                 t!("application_wants_to_access_information"),
                 reason
-            ).into(),
+            )
+            .into(),
             None => t!("application_wants_to_access_information"),
         };
         let dialog = crate::gui::dialog::CustomDialog::new(&title, true);

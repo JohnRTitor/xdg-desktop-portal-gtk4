@@ -10,9 +10,12 @@
 //! for all of its active portal requests.
 
 use {
+    crate::locking::UnpoisonedMutex,
     futures_util::stream::StreamExt,
-    parking_lot::Mutex,
-    std::{collections::HashMap, sync::Arc},
+    std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    },
     tokio::sync::Notify,
     zbus::{Connection, fdo::DBusProxy},
 };
@@ -53,7 +56,7 @@ pub(crate) struct SessionManagerState {
 ///
 /// # Synchronization Strategy
 ///
-/// We use a `parking_lot::Mutex` rather than `tokio::sync::Mutex` or `std::sync::Mutex` because
+/// We use a `std::sync::Mutex` rather than `tokio::sync::Mutex` because
 /// the critical sections (register/unregister/cleanup) are extremely short (just
 /// HashMap operations) and never cross `.await` points. This avoids the overhead
 /// and potential deadlocks of asynchronous locking for simple state.
@@ -88,7 +91,7 @@ impl SessionManager {
         object_path: &str,
         cancel: CancellableSender,
     ) -> Result<(), SessionError> {
-        let mut state = self.state.lock();
+        let mut state = self.state.unpoisoned_lock();
         register_tracked(
             &mut state,
             self.max_sessions_per_app,
@@ -133,7 +136,7 @@ impl SessionManager {
     /// count to zero and removed the entry entirely -- freeing the app's
     /// budget while its still-live requests on other senders were running.
     pub fn unregister(&self, app_id: &str, sender: &str, object_path: &str) {
-        let mut state = self.state.lock();
+        let mut state = self.state.unpoisoned_lock();
 
         // Fold the emptiness test into the borrow already held, so `sender` is
         // hashed once here rather than twice.
@@ -181,7 +184,7 @@ impl SessionManager {
                 let name = args.name().as_str();
 
                 let objects_to_close = {
-                    let mut state = self.state.lock();
+                    let mut state = self.state.unpoisoned_lock();
                     sweep_sender(&mut state, name)
                 };
 
@@ -337,7 +340,7 @@ mod tests {
         manager.unregister("app1", "sender1", "/path2");
         manager.unregister("app1", "sender2", "/path3");
 
-        let state = manager.state.lock();
+        let state = manager.state.unpoisoned_lock();
         assert!(state.app_sessions.is_empty());
         assert!(state.sender_objects.is_empty());
     }

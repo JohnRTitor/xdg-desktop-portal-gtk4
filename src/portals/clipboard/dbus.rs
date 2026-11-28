@@ -12,15 +12,15 @@
 use {
     crate::{
         gui::{PortalDispatcher, UiProxy},
+        locking::UnpoisonedMutex,
         portals::clipboard::gtk_backend,
     },
     gtk4::glib::MainContext,
-    parking_lot::Mutex,
     std::{
         collections::HashMap,
         os::fd::OwnedFd,
         sync::{
-            Arc, LazyLock,
+            Arc, LazyLock, Mutex,
             atomic::{AtomicU32, Ordering},
         },
         time::Duration,
@@ -36,7 +36,7 @@ use {
 };
 
 #[cfg(test)]
-use {parking_lot::MutexGuard, std::error::Error};
+use {std::error::Error, std::sync::MutexGuard};
 
 struct TransferRequest {
     fd_sender: OneshotSender<OwnedFd>,
@@ -53,7 +53,7 @@ static SERIALS: LazyLock<Mutex<HashMap<Arc<str>, Arc<AtomicU32>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn next_serial(session: &str) -> u32 {
-    let mut counters = SERIALS.lock();
+    let mut counters = SERIALS.unpoisoned_lock();
     // `HashMap::entry` needs an owned key, so `Arc::from(session)` would allocate
     // on every call. `Arc<str>: Borrow<str>` makes `get` accept a borrowed key, so
     // a session that already has a counter costs a refcount bump and nothing
@@ -85,7 +85,7 @@ fn next_serial(session: &str) -> u32 {
 /// task for the same handle would restart the namespace at 1 and reuse a serial.
 /// See the comment in `set_selection`.
 fn forget_session(session: &str) -> bool {
-    SERIALS.lock().remove(session).is_some()
+    SERIALS.unpoisoned_lock().remove(session).is_some()
 }
 
 /// Builds the `SelectionOwnerChanged` options dict.
@@ -131,7 +131,7 @@ fn parse_mime_types(options: &HashMap<&str, Variant<'_>>) -> gtk_backend::MimeLi
 /// Number of live serial counters. Used by the tests to assert on growth.
 #[cfg(test)]
 fn tracked_serial_count() -> usize {
-    SERIALS.lock().len()
+    SERIALS.unpoisoned_lock().len()
 }
 
 /// D-Bus interface wrapper for the Clipboard portal.
@@ -212,7 +212,7 @@ impl ClipboardPortal {
                 // map below is repeated.
                 let options = owner_changed_options(&mimes);
 
-                let sessions = sessions_clone.lock().clone();
+                let sessions = sessions_clone.unpoisoned_lock().clone();
                 for session in sessions {
                     let per_session: HashMap<&str, &Variant<'_>> =
                         options.iter().map(|(k, v)| (*k, v)).collect();
@@ -244,7 +244,7 @@ impl ClipboardPortal {
         let session = session.as_str();
         if self
             .active_sessions
-            .lock()
+            .unpoisoned_lock()
             .iter()
             .any(|s| s.as_str() == session)
         {
@@ -290,7 +290,7 @@ impl ClipboardPortal {
         tracing::debug!("RequestClipboard called for session: {session_handle:?}");
         let session_handle_owned = session_handle.into_owned();
         {
-            let mut sessions = self.active_sessions.lock();
+            let mut sessions = self.active_sessions.unpoisoned_lock();
             if !sessions.contains(&session_handle_owned) {
                 sessions.push(session_handle_owned.clone());
             }
@@ -339,7 +339,7 @@ impl ClipboardPortal {
                 "App {sender} disconnected, cleaning up clipboard session {session_handle_clone:?}"
             );
             active_sessions_clone
-                .lock()
+                .unpoisoned_lock()
                 .retain(|s| s != &session_handle_clone);
             session_manager_clone.unregister(&budget_key, &sender, session_handle_clone.as_str());
             if forget_session(session_handle_clone.as_str()) {
@@ -418,7 +418,10 @@ impl ClipboardPortal {
             // It dies when `request_rx` is dropped, which happens when the host copies
             // something else and our ContentProvider is destroyed.
             while let Some((mime, fd_sender)) = request_rx.recv().await {
-                if !session_is_active(&active_sessions_clone.lock(), &session_handle_owned) {
+                if !session_is_active(
+                    &active_sessions_clone.unpoisoned_lock(),
+                    &session_handle_owned,
+                ) {
                     tracing::debug!(
                         "Session {session_handle_owned} is gone, stopping its SelectionTransfer loop"
                     );
@@ -436,19 +439,19 @@ impl ClipboardPortal {
 
                 let key = (session_handle_owned.to_string(), serial);
                 pending_transfers_clone
-                    .lock()
+                    .unpoisoned_lock()
                     .insert(key.clone(), TransferRequest { fd_sender });
 
                 if let Err(e) =
                     Self::selection_transfer(&emitter, &session_handle_owned, &mime, serial).await
                 {
                     tracing::error!("Failed to emit SelectionTransfer: {e}");
-                    pending_transfers_clone.lock().remove(&key);
+                    pending_transfers_clone.unpoisoned_lock().remove(&key);
                 } else {
                     let pending = pending_transfers_clone.clone();
                     tokio::spawn(async move {
                         tokio::time::sleep(Duration::from_secs(10)).await;
-                        if pending.lock().remove(&key).is_some() {
+                        if pending.unpoisoned_lock().remove(&key).is_some() {
                             tracing::warn!("Clipboard transfer request {serial} timed out");
                         }
                     });
@@ -475,7 +478,7 @@ impl ClipboardPortal {
         tracing::debug!("SelectionWrite called for session: {session} serial: {serial}");
         let transfer = self
             .pending_transfers
-            .lock()
+            .unpoisoned_lock()
             .remove(&(session, serial))
             .ok_or_else(|| fdo::Error::InvalidArgs(format!("Invalid serial {serial}")))?;
 
@@ -499,7 +502,9 @@ impl ClipboardPortal {
         tracing::debug!(
             "SelectionWriteDone called for session: {session} serial: {serial} success: {success}"
         );
-        self.pending_transfers.lock().remove(&(session, serial));
+        self.pending_transfers
+            .unpoisoned_lock()
+            .remove(&(session, serial));
         Ok(())
     }
 
@@ -611,7 +616,7 @@ mod tests {
         );
         portal
             .active_sessions
-            .lock()
+            .unpoisoned_lock()
             .extend(sessions.iter().map(|s| ObjectPath::try_from(*s).unwrap()));
         portal
     }
@@ -693,7 +698,7 @@ mod serial_tests {
 
     impl SerialTestGuard {
         fn new(sessions: &[&'static str]) -> Self {
-            let lock = SERIAL_TEST_LOCK.lock();
+            let lock = SERIAL_TEST_LOCK.unpoisoned_lock();
             Self {
                 _lock: lock,
                 sessions: sessions.to_vec(),

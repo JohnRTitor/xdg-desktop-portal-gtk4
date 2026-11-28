@@ -1,10 +1,13 @@
 use {
+    crate::locking::UnpoisonedRwLock,
     gtk4::{
         gio::{Settings, SettingsSchemaSource, prelude::SettingsExt},
         glib::{self, KeyFile, KeyFileFlags},
     },
-    parking_lot::RwLock,
-    std::{collections::HashMap, sync::Arc},
+    std::{
+        collections::HashMap,
+        sync::{Arc, RwLock},
+    },
     zbus::{OwnedVariant, Variant},
 };
 
@@ -86,7 +89,7 @@ impl SettingsAggregator {
 
         let mut changes = Vec::new();
         {
-            let old_state = self.state.read();
+            let old_state = self.state.unpoisoned_read();
             for (ns, keys) in &new_state.namespaces {
                 for (key, new_val) in keys {
                     if let Some(old_val) = old_state.get_ref(ns, key) {
@@ -100,7 +103,7 @@ impl SettingsAggregator {
             }
         }
 
-        *self.state.write() = new_state;
+        *self.state.unpoisoned_write() = new_state;
 
         changes
     }
