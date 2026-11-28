@@ -160,7 +160,7 @@ impl DynamicLauncher {
         let icon_owned = match OwnedVariant::try_from(icon_v) {
             Ok(v) => v,
             Err(e) => {
-                tracing::error!("Failed to allocate OwnedVariant: {}", e);
+                tracing::error!("Failed to allocate OwnedVariant: {e}");
                 // A malformed icon is a backend failure, not something the user
                 // declined, so this is "other" rather than "cancelled".
                 return Ok(Response::other());

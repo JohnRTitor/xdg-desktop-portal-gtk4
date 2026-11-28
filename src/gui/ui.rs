@@ -55,7 +55,7 @@ impl Ui {
 
     pub fn init_gtk(&self) {
         if let Err(e) = gtk4::init() {
-            tracing::error!("Failed to initialize GTK: {}", e);
+            tracing::error!("Failed to initialize GTK: {e}");
             process::exit(1);
         }
         glib::set_prgname(Some("xdg-desktop-portal-gtk4"));

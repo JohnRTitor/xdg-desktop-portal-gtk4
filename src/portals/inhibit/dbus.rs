@@ -5,7 +5,7 @@ use {
     std::{
         collections::HashMap,
         sync::{
-            Arc, Once,
+            Arc, OnceLock,
             atomic::{AtomicBool, Ordering},
         },
     },
@@ -79,7 +79,7 @@ pub struct Inhibit {
     /// the screensaver state is steady. Before any `ActiveChanged` has arrived
     /// this holds `false`, the natural initial value for a boolean state.
     screensaver_active: Arc<AtomicBool>,
-    init_once: Once,
+    init_once: OnceLock<()>,
     session_manager: crate::core::session_manager::SessionManager,
     logind_proxy: Option<Arc<Login1ManagerProxy<'static>>>,
     screensaver_proxy: Option<Arc<ScreenSaverProxy<'static>>>,
@@ -109,7 +109,7 @@ impl Inhibit {
         Self {
             active_monitors: Arc::new(Mutex::new(HashMap::new())),
             screensaver_active: Arc::new(AtomicBool::new(false)),
-            init_once: Once::new(),
+            init_once: OnceLock::new(),
             session_manager,
             logind_proxy,
             screensaver_proxy,
@@ -211,7 +211,7 @@ impl Inhibit {
         };
 
         if let Err(e) = server.at(handle.clone(), request).await {
-            tracing::error!("Failed to export Inhibit Request {}: {}", handle, e);
+            tracing::error!("Failed to export Inhibit Request {handle}: {e}");
             return Err(fdo::Error::Failed("Failed to export Request".into()));
         }
 
@@ -228,7 +228,7 @@ impl Inhibit {
                 .register(&app_id, &sender, handle.as_str(), cancel_notify.clone())
         {
             let _ = server.remove::<InhibitRequest, _>(handle.clone()).await;
-            return Err(fdo::Error::Failed(format!("Session limit exceeded: {}", e)));
+            return Err(fdo::Error::Failed(format!("Session limit exceeded: {e}")));
         }
 
         let server_clone = server.clone();
@@ -264,10 +264,10 @@ impl Inhibit {
                         Ok(fd) => {
                             // The lock is held as long as the FD is kept open.
                             logind_fd = Some(fd);
-                            tracing::debug!("Acquired logind inhibit lock for {}", what_str);
+                            tracing::debug!("Acquired logind inhibit lock for {what_str}");
                         }
                         Err(e) => {
-                            tracing::warn!("Failed to inhibit via logind: {}", e);
+                            tracing::warn!("Failed to inhibit via logind: {e}");
                         }
                     }
                 }
@@ -281,10 +281,10 @@ impl Inhibit {
                     match ss_proxy.inhibit(&app_id, reason_str).await {
                         Ok(cookie) => {
                             screen_saver_cookie = Some((ss_proxy, cookie));
-                            tracing::debug!("Acquired ScreenSaver inhibit cookie {}", cookie);
+                            tracing::debug!("Acquired ScreenSaver inhibit cookie {cookie}");
                         }
                         Err(e) => {
-                            tracing::warn!("Failed to inhibit via ScreenSaver: {}", e);
+                            tracing::warn!("Failed to inhibit via ScreenSaver: {e}");
                         }
                     }
                 }
@@ -293,7 +293,7 @@ impl Inhibit {
                     _ = notify.notified() => {}
                     _ = cancel_notify.notified() => {}
                 }
-                tracing::debug!("Inhibit Request {} closed, releasing locks", handle);
+                tracing::debug!("Inhibit Request {handle} closed, releasing locks");
 
                 // Release ScreenSaver cookie
                 if let Some((proxy, cookie)) = screen_saver_cookie {
@@ -341,13 +341,13 @@ impl Inhibit {
             session_handle.as_str(),
             cancel_notify.clone(),
         ) {
-            tracing::warn!("Session limit exceeded for monitor: {}", e);
+            tracing::warn!("Session limit exceeded for monitor: {e}");
             return Ok(2);
         }
 
         let session = Session::new(session_handle.as_str().into(), Some(notify.clone()));
         if let Err(e) = server.at(session_handle.clone(), session).await {
-            tracing::error!("Failed to export monitor session: {}", e);
+            tracing::error!("Failed to export monitor session: {e}");
             self.session_manager
                 .unregister(&app_id, sender.as_str(), session_handle.as_str());
             return Ok(2); // 2 is the general error for CreateMonitor
@@ -390,7 +390,7 @@ impl Inhibit {
         let active_monitors_clone2 = self.active_monitors.clone();
         let server_clone = server.clone();
 
-        self.init_once.call_once(move || {
+        self.init_once.get_or_init(move || {
             let active_monitors_clone = active_monitors_clone2;
             let screensaver_active_clone = self.screensaver_active.clone();
 

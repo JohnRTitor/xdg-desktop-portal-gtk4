@@ -113,7 +113,7 @@ impl Portal {
 
         tokio::spawn(async move {
             if let Err(e) = session_manager_clone.run().await {
-                tracing::error!("SessionManager failed: {}", e);
+                tracing::error!("SessionManager failed: {e}");
             }
         });
 
@@ -121,8 +121,7 @@ impl Portal {
             Ok(conn) => Some(conn),
             Err(e) => {
                 tracing::warn!(
-                    "Could not connect to system bus: {}. Inhibit portal will not use logind.",
-                    e
+                    "Could not connect to system bus: {e}. Inhibit portal will not use logind."
                 );
                 None
             }
@@ -181,7 +180,7 @@ impl Portal {
         tokio::spawn(async move {
             use futures_util::stream::StreamExt;
             if name_lost_iterator.next().await.is_some() {
-                tracing::warn!("Lost name {}", NAME);
+                tracing::warn!("Lost name {NAME}");
                 let _ = name_lost_tx.send(());
             }
         });

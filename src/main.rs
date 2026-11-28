@@ -76,13 +76,12 @@ fn main() {
 
     match rx.recv() {
         Ok(Err(e)) => {
-            tracing::error!("Could not create the portal: {}", e);
+            tracing::error!("Could not create the portal: {e}");
             process::exit(1);
         }
         Err(e) => {
             tracing::error!(
-                "Portal background thread exited unexpectedly before initialization completed: {}",
-                e
+                "Portal background thread exited unexpectedly before initialization completed: {e}"
             );
             process::exit(1);
         }

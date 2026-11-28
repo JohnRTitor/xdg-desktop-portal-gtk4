@@ -437,7 +437,7 @@ mod read_all_tests {
     };
 
     /// A namespace name with an INI group suffix, which is the exact shape
-    /// `read_kdeglobals` writes: `format!("{}.{}", NS_KDE_KDEGLOBALS, group)`.
+    /// `read_kdeglobals` writes: `format!("{NS_KDE_KDEGLOBALS}.{group}")`.
     const KDE_GROUP: &str = "org.kde.kdeglobals.KDE";
 
     fn value(s: &str) -> OwnedVariant {

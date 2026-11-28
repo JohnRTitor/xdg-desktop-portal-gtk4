@@ -184,7 +184,7 @@ impl ClipboardPortal {
                         let _ = tx.send(formats_rx);
                     }
                     Err(e) => {
-                        tracing::warn!("Clipboard portal backend unavailable: {}", e);
+                        tracing::warn!("Clipboard portal backend unavailable: {e}");
                     }
                 }
             });
@@ -201,7 +201,7 @@ impl ClipboardPortal {
                 let emitter = match SignalEmitter::new(&conn_clone, crate::core::DBUS_PATH) {
                     Ok(e) => e,
                     Err(err) => {
-                        tracing::error!("Failed to create SignalEmitter: {}", err);
+                        tracing::error!("Failed to create SignalEmitter: {err}");
                         return;
                     }
                 };
@@ -287,7 +287,7 @@ impl ClipboardPortal {
             .map(|s| String::from(s.as_str()))
             .ok_or_else(|| fdo::Error::Failed("Missing sender".into()))?;
 
-        tracing::debug!("RequestClipboard called for session: {:?}", session_handle);
+        tracing::debug!("RequestClipboard called for session: {session_handle:?}");
         let session_handle_owned = session_handle.into_owned();
         {
             let mut sessions = self.active_sessions.lock();
@@ -323,7 +323,7 @@ impl ClipboardPortal {
             // Not fatal: the session still works, it is just not tracked for
             // disconnect through the session manager. The cleanup task below
             // still runs, so nothing is retained until process exit.
-            tracing::warn!("Session limit exceeded for clipboard: {}", e);
+            tracing::warn!("Session limit exceeded for clipboard: {e}");
         }
 
         // The cleanup task is spawned unconditionally, whether or not the budget
@@ -336,19 +336,14 @@ impl ClipboardPortal {
         tokio::spawn(async move {
             cancel_notify.notified().await;
             tracing::debug!(
-                "App {} disconnected, cleaning up clipboard session {:?}",
-                sender,
-                session_handle_clone
+                "App {sender} disconnected, cleaning up clipboard session {session_handle_clone:?}"
             );
             active_sessions_clone
                 .lock()
                 .retain(|s| s != &session_handle_clone);
             session_manager_clone.unregister(&budget_key, &sender, session_handle_clone.as_str());
             if forget_session(session_handle_clone.as_str()) {
-                tracing::debug!(
-                    "Released clipboard serial counter for {:?}",
-                    session_handle_clone
-                );
+                tracing::debug!("Released clipboard serial counter for {session_handle_clone:?}");
             }
         });
 
@@ -376,7 +371,7 @@ impl ClipboardPortal {
             if let Err(e) =
                 Self::selection_owner_changed(&emitter, &session_handle_owned, per_session).await
             {
-                tracing::error!("Failed to emit SelectionOwnerChanged: {}", e);
+                tracing::error!("Failed to emit SelectionOwnerChanged: {e}");
             } else {
                 tracing::debug!("Successfully emitted SelectionOwnerChanged");
             }
@@ -399,7 +394,7 @@ impl ClipboardPortal {
         // so accepting an un-registered one grants nothing that the caller did
         // not already have. See [`Self::require_clipboard_session`].
         self.require_clipboard_session(&session_handle)?;
-        tracing::debug!("SetSelection called for session: {:?}", session_handle);
+        tracing::debug!("SetSelection called for session: {session_handle:?}");
         let mimes = parse_mime_types(&options);
 
         let (tx, rx) = oneshot::channel();
@@ -411,7 +406,7 @@ impl ClipboardPortal {
         let mut request_rx = rx
             .await
             .map_err(|_| fdo::Error::Failed("UI thread dropped channel".into()))?
-            .map_err(|e| fdo::Error::Failed(format!("Failed to claim selection: {}", e)))?;
+            .map_err(|e| fdo::Error::Failed(format!("Failed to claim selection: {e}")))?;
 
         let pending_transfers_clone = self.pending_transfers.clone();
         let conn_clone = self.connection.clone();
@@ -425,8 +420,7 @@ impl ClipboardPortal {
             while let Some((mime, fd_sender)) = request_rx.recv().await {
                 if !session_is_active(&active_sessions_clone.lock(), &session_handle_owned) {
                     tracing::debug!(
-                        "Session {} is gone, stopping its SelectionTransfer loop",
-                        session_handle_owned
+                        "Session {session_handle_owned} is gone, stopping its SelectionTransfer loop"
                     );
                     return;
                 }
@@ -448,7 +442,7 @@ impl ClipboardPortal {
                 if let Err(e) =
                     Self::selection_transfer(&emitter, &session_handle_owned, &mime, serial).await
                 {
-                    tracing::error!("Failed to emit SelectionTransfer: {}", e);
+                    tracing::error!("Failed to emit SelectionTransfer: {e}");
                     pending_transfers_clone.lock().remove(&key);
                 } else {
                     let pending = pending_transfers_clone.clone();
@@ -486,7 +480,7 @@ impl ClipboardPortal {
             .ok_or_else(|| fdo::Error::InvalidArgs(format!("Invalid serial {serial}")))?;
 
         let (read_fd, write_fd) = rustix::pipe::pipe()
-            .map_err(|e| fdo::Error::Failed(format!("Failed to create pipe: {}", e)))?;
+            .map_err(|e| fdo::Error::Failed(format!("Failed to create pipe: {e}")))?;
 
         if transfer.fd_sender.send(read_fd).is_err() {
             return Err(fdo::Error::Failed("Backend is no longer listening".into()));
@@ -518,11 +512,11 @@ impl ClipboardPortal {
         tracing::debug!("SelectionRead called for session: {session} mime_type: {mime_type}");
 
         let (read_fd, write_fd) = rustix::pipe::pipe()
-            .map_err(|e| fdo::Error::Failed(format!("Failed to create pipe: {}", e)))?;
+            .map_err(|e| fdo::Error::Failed(format!("Failed to create pipe: {e}")))?;
 
         let _ = self.proxy.sender.send(Box::new(move || {
             if let Err(e) = gtk_backend::read_selection(mime_type.into_boxed_str(), write_fd) {
-                tracing::error!("Failed to read selection: {}", e);
+                tracing::error!("Failed to read selection: {e}");
             }
         }));
 

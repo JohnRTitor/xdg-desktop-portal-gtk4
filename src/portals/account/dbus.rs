@@ -149,7 +149,7 @@ async fn fetch_user_data() -> zbus::Result<(String, String, String)> {
     let uid = rustix::process::getuid().as_raw();
 
     // AccountsService exposes user objects at paths like `/org/freedesktop/Accounts/User1000`.
-    let path = format!("/org/freedesktop/Accounts/User{}", uid);
+    let path = format!("/org/freedesktop/Accounts/User{uid}");
     let obj_path = ObjectPath::try_from(path)?;
 
     let system_bus = Connection::system().await?;

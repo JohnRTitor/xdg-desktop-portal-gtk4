@@ -106,8 +106,10 @@ settings = []
 systemd = ["dep:tracing-journald"]
 usb = []
 
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
 [lints.clippy]
-# Enforces flattening nested blocks into let-else
 manual_let_else = "deny"
 
 # Activates the custom ban lists defined in clippy.toml

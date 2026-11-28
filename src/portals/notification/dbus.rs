@@ -10,7 +10,7 @@ use {
         fs::{self, File},
         io,
         path::{Path, PathBuf},
-        sync::{Arc, LazyLock, Once, Weak},
+        sync::{Arc, LazyLock, OnceLock, Weak},
         time::{SystemTime, UNIX_EPOCH},
     },
     tokio::{runtime::Handle, task::spawn_blocking},
@@ -446,7 +446,7 @@ pub struct Notification {
     /// drops the `TempSoundFile` (deleting the temporary file).
     reverse_map: ReverseMapType,
 
-    init_once: Once,
+    init_once: OnceLock<()>,
     connection: Option<Connection>,
     proxy: Option<Arc<NotificationsProxy<'static>>>,
 }
@@ -466,7 +466,7 @@ impl Notification {
         Self {
             active_notifications: Arc::new(Mutex::new(HashMap::new())),
             reverse_map: Arc::new(Mutex::new(HashMap::new())),
-            init_once: Once::new(),
+            init_once: OnceLock::new(),
             connection,
             proxy,
         }
@@ -621,51 +621,51 @@ impl Notification {
                                 // Note: xdg-desktop-portal drops raw "file" icon paths for security.
                                 // Apps sending "bytes" arrays will have their bytes written to a memfd
                                 // by the host portal, which forwards it to us here as "file-descriptor".
-                                if let Variant::Fd(fd) = payload {
-                                    use std::os::fd::AsFd;
-                                    if let Ok(owned_fd) = fd.as_fd().try_clone_to_owned() {
-                                        let mut file = File::from(owned_fd);
-                                        let image_data = spawn_blocking(move || {
-                                            use {
-                                                gdk_pixbuf::Pixbuf,
-                                                gtk4::{gio::MemoryInputStream, glib::Bytes},
-                                                std::io::Read,
-                                            };
-                                            let mut data = Vec::new();
-                                            if file.read_to_end(&mut data).is_ok() {
-                                                // `from_owned` hands the buffer's
-                                                // contents to GLib instead of
-                                                // memcpy'ing them out. `read_to_end`
-                                                // over-allocates, so the retained
-                                                // allocation can be larger than the
-                                                // image.
-                                                let bytes = Bytes::from_owned(data);
-                                                let stream = MemoryInputStream::from_bytes(&bytes);
-                                                if let Ok(pixbuf) =
-                                                    Pixbuf::from_stream(&stream, Cancellable::NONE)
-                                                {
-                                                    return OwnedVariant::try_from(Variant::new((
-                                                        pixbuf.width(),
-                                                        pixbuf.height(),
-                                                        pixbuf.rowstride(),
-                                                        pixbuf.has_alpha(),
-                                                        pixbuf.bits_per_sample(),
-                                                        pixbuf.n_channels(),
-                                                        Variant::from(
-                                                            pixbuf.read_pixel_bytes().as_ref(),
-                                                        ),
-                                                    )))
-                                                    .ok();
-                                                }
+                                use std::os::fd::AsFd;
+                                if let Variant::Fd(fd) = payload
+                                    && let Ok(owned_fd) = fd.as_fd().try_clone_to_owned()
+                                {
+                                    let mut file = File::from(owned_fd);
+                                    let image_data = spawn_blocking(move || {
+                                        use {
+                                            gdk_pixbuf::Pixbuf,
+                                            gtk4::{gio::MemoryInputStream, glib::Bytes},
+                                            std::io::Read,
+                                        };
+                                        let mut data = Vec::new();
+                                        if file.read_to_end(&mut data).is_ok() {
+                                            // `from_owned` hands the buffer's
+                                            // contents to GLib instead of
+                                            // memcpy'ing them out. `read_to_end`
+                                            // over-allocates, so the retained
+                                            // allocation can be larger than the
+                                            // image.
+                                            let bytes = Bytes::from_owned(data);
+                                            let stream = MemoryInputStream::from_bytes(&bytes);
+                                            if let Ok(pixbuf) =
+                                                Pixbuf::from_stream(&stream, Cancellable::NONE)
+                                            {
+                                                return OwnedVariant::try_from(Variant::new((
+                                                    pixbuf.width(),
+                                                    pixbuf.height(),
+                                                    pixbuf.rowstride(),
+                                                    pixbuf.has_alpha(),
+                                                    pixbuf.bits_per_sample(),
+                                                    pixbuf.n_channels(),
+                                                    Variant::from(
+                                                        pixbuf.read_pixel_bytes().as_ref(),
+                                                    ),
+                                                )))
+                                                .ok();
                                             }
-                                            None
-                                        })
-                                        .await
-                                        .unwrap_or(None);
-
-                                        if let Some(image_data) = image_data {
-                                            hints.insert("image-data", Variant::from(image_data));
                                         }
+                                        None
+                                    })
+                                    .await
+                                    .unwrap_or(None);
+
+                                    if let Some(image_data) = image_data {
+                                        hints.insert("image-data", Variant::from(image_data));
                                     }
                                 }
                             }
@@ -762,7 +762,7 @@ impl Notification {
         let reverse_map_clone = self.reverse_map.clone();
         let active_notifications_clone = self.active_notifications.clone();
 
-        self.init_once.call_once(move || {
+        self.init_once.get_or_init(move || {
             if let Some(proxy) = proxy_opt
                 && let Some(session_bus) = conn_opt
             {
@@ -776,7 +776,7 @@ impl Notification {
                     )
                     .await
                     {
-                        tracing::error!("Notification server signal stream failed: {}", e);
+                        tracing::error!("Notification server signal stream failed: {e}");
                     }
                 });
             }

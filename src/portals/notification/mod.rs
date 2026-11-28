@@ -114,8 +114,8 @@
 //!
 //! ## Cross-Portal Consistency
 //!
-//! - **Background Listeners:** Like the `Inhibit` portal, this portal uses `std::sync::Once` to spawn
-//!   a perpetual background Tokio task to listen to host daemon signals (`ActivationToken`,
+//! - **Background Listeners:** Like the `Inhibit` portal, this portal uses a `OnceLock<()>` to spawn
+//!   a perpetual background Tokio task once, to listen to host daemon signals (`ActivationToken`,
 //!   `ActionInvoked`, `NotificationClosed`).
 //!
 //! ## Maintenance Notes

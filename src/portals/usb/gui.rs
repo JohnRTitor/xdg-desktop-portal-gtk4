@@ -106,7 +106,7 @@ impl UsbUi {
 
             if let Some(serial) = &device.serial {
                 let serial_label = Label::builder()
-                    .label(format!("SN: {}", serial))
+                    .label(format!("SN: {serial}"))
                     .halign(Align::Start)
                     .build();
                 serial_label.add_css_class("dim-label");

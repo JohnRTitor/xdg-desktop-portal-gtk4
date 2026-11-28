@@ -2045,28 +2045,28 @@ mod tests {
 
         // Cancellation while the command is running must kill it promptly.
         let cancel = ThumbnailCancel::new();
-        let cancel_later = cancel.clone();
-        let canceller = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(100));
-            cancel_later.cancel();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(100));
+                cancel.cancel();
+            });
+            let started = Instant::now();
+            let err = execute_thumbnailer_command(
+                "sleep 30",
+                Path::new("/nonexistent/input.png"),
+                "file:///nonexistent/input.png",
+                Path::new("/nonexistent/output.png"),
+                128,
+                &cancel,
+            )
+            .expect_err("cancelled work must be interrupted");
+            let elapsed = started.elapsed();
+            assert_eq!(err, CANCELLED);
+            assert!(
+                elapsed < Duration::from_secs(5),
+                "cancelled thumbnailer should be killed promptly, took {elapsed:?}"
+            );
         });
-        let started = Instant::now();
-        let err = execute_thumbnailer_command(
-            "sleep 30",
-            Path::new("/nonexistent/input.png"),
-            "file:///nonexistent/input.png",
-            Path::new("/nonexistent/output.png"),
-            128,
-            &cancel,
-        )
-        .expect_err("cancelled work must be interrupted");
-        let elapsed = started.elapsed();
-        assert_eq!(err, CANCELLED);
-        assert!(
-            elapsed < Duration::from_secs(5),
-            "cancelled thumbnailer should be killed promptly, took {elapsed:?}"
-        );
-        canceller.join().unwrap();
 
         let _ = fs::remove_dir_all(&test_dir);
     }

@@ -49,6 +49,8 @@ fn record(size: usize) {
 // contract. The shim adds no layout behaviour of its own.
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: `layout` is non-zero and valid by the `GlobalAlloc` caller contract;
+        // `System` is the process allocator and upholds that contract.
         let ptr = unsafe { System.alloc(layout) };
         if !ptr.is_null() {
             record(layout.size());
@@ -57,6 +59,8 @@ unsafe impl GlobalAlloc for CountingAlloc {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: `layout` is non-zero and valid by the `GlobalAlloc` caller contract;
+        // `System` is the process allocator and upholds that contract.
         let ptr = unsafe { System.alloc_zeroed(layout) };
         if !ptr.is_null() {
             record(layout.size());
@@ -65,10 +69,14 @@ unsafe impl GlobalAlloc for CountingAlloc {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: `ptr` denotes a block currently allocated by `System` with exactly
+        // `layout`, as required by the `GlobalAlloc` caller contract.
         unsafe { System.dealloc(ptr, layout) };
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        // SAFETY: `ptr` denotes a block currently allocated by `System` with `layout`,
+        // and `new_size` is non-zero, per the `GlobalAlloc` caller contract.
         let new_ptr = unsafe { System.realloc(ptr, layout, new_size) };
         if !new_ptr.is_null() {
             // Only the growth is counted, so a `Vec` that settles at its final

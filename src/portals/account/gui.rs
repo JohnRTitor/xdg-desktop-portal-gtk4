@@ -6,7 +6,7 @@ use {
         prelude::{BoxExt, ButtonExt, EditableExt, GtkWindowExt, WidgetExt},
     },
     rust_i18n::t,
-    std::path::Path,
+    std::{borrow::Cow, path::Path},
     tokio::sync::oneshot::Receiver as OneshotReceiver,
 };
 
@@ -43,16 +43,14 @@ impl AccountUi {
         close_on_close: OneshotReceiver<()>,
     ) {
         let title = t!("share_information");
-        let subtitle = if let Some(reason) = &self.reason {
-            format!(
+        let subtitle: Cow<'_, str> = match &self.reason {
+            Some(reason) => format!(
                 "{} ({})",
                 t!("application_wants_to_access_information"),
                 reason
-            )
-        } else {
-            t!("application_wants_to_access_information").into()
+            ).into(),
+            None => t!("application_wants_to_access_information"),
         };
-
         let dialog = crate::gui::dialog::CustomDialog::new(&title, true);
 
         let cancel_button = Button::with_label(&t!("deny_action"));

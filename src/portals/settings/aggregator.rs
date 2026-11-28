@@ -211,7 +211,7 @@ impl SettingsAggregator {
         let groups = key_file.groups();
         for group in groups {
             let group_str = group.as_str();
-            let ns = format!("{}.{}", NS_KDE_KDEGLOBALS, group_str);
+            let ns = format!("{NS_KDE_KDEGLOBALS}.{group_str}");
             let Ok(keys) = key_file.keys(group_str) else {
                 continue;
             };

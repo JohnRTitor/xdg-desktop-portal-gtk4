@@ -446,7 +446,7 @@ impl ExecutePrintUi {
             &cached.page_setup,
         );
         if let Err(e) = print_job.set_source_fd(self.fd.as_raw_fd()) {
-            tracing::error!("Failed to set source fd for print job: {}", e);
+            tracing::error!("Failed to set source fd for print job: {e}");
             let _ = send.dispatch(Err(UiError::Refused));
             return; // self.fd is dropped here, closing our copy
         }
@@ -463,7 +463,7 @@ impl ExecutePrintUi {
                     let _ = send.dispatch(Ok(()));
                 }
                 Err(e) => {
-                    tracing::error!("Failed to send print job: {}", e);
+                    tracing::error!("Failed to send print job: {e}");
                     let _ = send.dispatch(Err(UiError::Failed));
                 }
             }

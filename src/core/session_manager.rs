@@ -301,12 +301,10 @@ mod tests {
         // NOTE: this test returns early without asserting anything when there is
         // no session bus, so it is green but vacuous outside `dbus-run-session`.
         // The `sweep_tests` below cover the counter bookkeeping without a bus.
-        let conn_result = Connection::session().await;
-        if conn_result.is_err() {
+        let Ok(conn) = Connection::session().await else {
             println!("SKIPPED test_session_manager_register_unregister: no session bus");
             return;
-        }
-        let conn = conn_result.unwrap();
+        };
         let manager = SessionManager::new(conn, 2);
 
         let notify1 = Arc::new(Notify::new());

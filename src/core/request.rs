@@ -71,12 +71,8 @@ where
         // logged and the work ran anyway, which made `max_sessions_per_app`
         // purely advisory.
         Err(e) => {
-            tracing::warn!(
-                "Rejecting request {} for {}: {}",
-                handle.as_str(),
-                app_id,
-                e
-            );
+            let handle = handle.as_str();
+            tracing::warn!("Rejecting request {handle} for {app_id}: {e}");
             Response::other()
         }
         Ok(()) => tokio::select! {

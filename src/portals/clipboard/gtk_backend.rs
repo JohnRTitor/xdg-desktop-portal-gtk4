@@ -100,10 +100,10 @@ pub fn read_selection(mime: Box<str>, fd: OwnedFd) -> Result<(), ClipboardError>
                         .await
                     {
                         Ok(_) => tracing::debug!("splice_future succeeded"),
-                        Err(e) => tracing::error!("splice_future failed: {}", e),
+                        Err(e) => tracing::error!("splice_future failed: {e}"),
                     }
                 }
-                Err(e) => tracing::error!("clipboard.read_future failed: {}", e),
+                Err(e) => tracing::error!("clipboard.read_future failed: {e}"),
             }
         });
     })?;
