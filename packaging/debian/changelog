@@ -1,3 +1,11 @@
+xdg-desktop-portal-gtk4 (1.7.1-1) unstable; urgency=low
+
+  * Fixed a crash in the file chooser on Wayland sessions when an application
+    passes an X11 parent window: the dialog now stays on Wayland instead of
+    being moved to XWayland (which could segfault on GTK 4.24+).
+
+ -- xdg-desktop-portal-gtk4 packagers <JohnRTitor@users.noreply.github.com>  Thu, 03 Dec 2026 16:56:00 +0530
+
 xdg-desktop-portal-gtk4 (1.7.0-1) unstable; urgency=low
 
   * Dialogs now follow theme changes to ~/.config/gtk-4.0/gtk.css while the

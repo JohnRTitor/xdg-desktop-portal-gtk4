@@ -1702,7 +1702,7 @@ dependencies = [
 
 [[package]]
 name = "xdg-desktop-portal-gtk4"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "current_locale",
  "fastrand",

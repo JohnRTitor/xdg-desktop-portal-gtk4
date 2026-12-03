@@ -4,7 +4,7 @@
 # Keep Version in step with Cargo.toml's [package] version.
 
 Name:           xdg-desktop-portal-gtk4
-Version:        1.7.0
+Version:        1.7.1
 Release:        1%{?dist}
 Summary:        GTK4 backend implementation of xdg-desktop-portal
 
@@ -69,6 +69,10 @@ make install DESTDIR=%{buildroot} PREFIX=%{_prefix} LIBEXECDIR=%{_libexecdir} \
 %{_datadir}/xdg-desktop-portal/portals/gtk4.portal
 
 %changelog
+* Thu Dec 03 2026 xdg-desktop-portal-gtk4 packagers <JohnRTitor@users.noreply.github.com> - 1.7.1-1
+- Fixed a crash in the file chooser on Wayland sessions when an application
+  passes an X11 parent window: the dialog now stays on Wayland instead of
+  being moved to XWayland (which could segfault on GTK 4.24+).
 * Wed Nov 25 2026 xdg-desktop-portal-gtk4 packagers <JohnRTitor@users.noreply.github.com> - 1.7.0-1
 - Dialogs now follow theme changes to ~/.config/gtk-4.0/gtk.css while the
   portal is running, so switching themes repaints open dialogs without
