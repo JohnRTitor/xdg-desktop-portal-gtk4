@@ -210,7 +210,10 @@ fn select_rows<T>(entries: &[(T, AppRow)], choices: &[String]) -> Vec<usize> {
     let mut selected: Vec<usize> = (0..entries.len())
         .filter(|&i| {
             let id = entries[i].1.id.as_str();
-            (choices.is_empty() || wanted.contains(id)) && seen.insert(id)
+            // Choices are app ids, without the `.desktop` suffix `GAppInfo::id()` has.
+            let app_id = id.strip_suffix(".desktop").unwrap_or(id);
+            (choices.is_empty() || wanted.contains(app_id) || wanted.contains(id))
+                && seen.insert(id)
         })
         .collect();
 
@@ -364,6 +367,19 @@ mod tests {
                 &select_rows(&rows, &choices(&["a.desktop", "c.desktop"]))
             ),
             vec!["a.desktop", "c.desktop"],
+        );
+    }
+
+    #[test]
+    fn choices_are_app_ids_without_the_desktop_suffix() {
+        // What xdg-desktop-portal sends.
+        let rows = entries(&[
+            ("org.example.A.desktop", "A"),
+            ("org.example.B.desktop", "B"),
+        ]);
+        assert_eq!(
+            ids(&rows, &select_rows(&rows, &choices(&["org.example.B"]))),
+            vec!["org.example.B.desktop"],
         );
     }
 
