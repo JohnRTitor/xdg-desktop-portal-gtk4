@@ -20,10 +20,10 @@
 //! - **Signals:** None natively.
 //!
 //! **Expected Caller Behavior:**
-//! The caller (the host daemon) provides an initial list of `choices` (desktop file IDs like
-//! `org.gnome.TextEditor.desktop`). Because discovering all apps on the host can take time, the
-//! caller can subsequently call `UpdateChoices` with an expanded list while the dialog is still open.
-//! The portal expects to return the single chosen desktop file ID.
+//! The caller (the host daemon) provides an initial list of `choices` as app IDs (desktop file IDs
+//! without the `.desktop` suffix, e.g. `org.gnome.TextEditor`). Because discovering all apps on the
+//! host can take time, the caller can subsequently call `UpdateChoices` with an expanded list while
+//! the dialog is still open. The portal expects to return the single chosen app ID.
 //!
 //! **Implementation Mapping:**
 //! Implemented in `dbus.rs` by the `AppChooser` struct. The UI rendering is handled by `AppChooserUi`
@@ -42,7 +42,7 @@
 //!    `AppChooser` looks up the `update_sender` and pushes the new choices down the channel. The
 //!    GTK thread listens to this channel and dynamically updates the UI listbox.
 //! 7. **Response Generation:** When the user selects an app and clicks "Open", the GTK thread returns
-//!    the selected desktop file ID, which is returned in the `ChooseApplicationResults`.
+//!    the selected app ID, which is returned in the `ChooseApplicationResults`.
 //! 8. **Cleanup:**
 //!    - `run_request` handles the D-Bus Request object.
 //!    - A custom `ActiveDialogGuard` (RAII) ensures that the `update_sender` is always removed from
@@ -65,11 +65,10 @@
 //!
 //! ## Backend Interaction
 //!
-//! The choice list itself comes from the host daemon as desktop-file IDs (e.g.,
-//! `org.gnome.Gedit.desktop`); the portal does not decide which apps can handle a file. The GUI
-//! in `gui.rs` does, however, consult the host's desktop-file/MIME database through GIO's `AppInfo`
-//! (`AppInfo::all()` and `AppInfo::recommended_for_type`) to resolve each ID into a display name
-//! and icon for the rows.
+//! The choice list itself comes from the host daemon as app IDs (e.g. `org.gnome.Gedit`); the
+//! portal does not decide which apps can handle a file. The GUI in `gui.rs` does, however, consult
+//! the host's desktop-file/MIME database through GIO's `AppInfo` (`AppInfo::all()` and
+//! `AppInfo::recommended_for_type`) to resolve each ID into a display name and icon for the rows.
 //!
 //! ## Specification Notes
 //!
@@ -80,8 +79,8 @@
 //! ## Extension Guide
 //!
 //! - **UI Refinements:** If GTK adds better widgets for App Choosers, update `gui.rs`. Currently,
-//!   it resolves each provided `.desktop` ID through GIO `AppInfo` to obtain its icon and display
-//!   name before building the rows.
+//!   it resolves each provided app ID through GIO `AppInfo` to obtain its icon and display name
+//!   before building the rows.
 //! - **Remembering Choices:** The spec includes options for remembering the user's choice. Currently,
 //!   this portal delegates the actual saving of that choice back to the host daemon (by simply returning
 //!   the choice).
