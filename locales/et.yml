@@ -1,0 +1,4 @@
+allow_action: "Lubamine"
+create_action: "Kataloogi valimine"
+open_action: "Ava"
+share_action: "Jaga"

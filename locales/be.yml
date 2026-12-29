@@ -15,3 +15,4 @@ share_information: Падрабязнасці
 unknown_device: Невядомая прылада
 unknown_vendor: Невядомы вытворца
 wants_to_access_usb_devices: Праграма «%{app_id}» хоча атрымаць да наступных USB-прылад
+create_action: "Стварыць"

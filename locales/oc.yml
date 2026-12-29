@@ -15,3 +15,4 @@ share_information: Partejar los detalhs
 unknown_device: Periferic desconegut
 unknown_vendor: Fabricant desconegut
 wants_to_access_usb_devices: '%{app_id} vòl accedir als periferics USB seguent'
+create_action: "Crear"

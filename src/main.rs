@@ -8,6 +8,7 @@ use {
     xdg_desktop_portal_gtk4::{
         core::Portal,
         gui::{Ui, UiProxy},
+        i18n::resolve_locale,
         logging,
     },
 };
@@ -116,12 +117,5 @@ fn init_i18n() {
             return;
         }
     };
-    let tags = match language_tags::LanguageTag::parse(&current) {
-        Ok(t) => t,
-        Err(e) => {
-            tracing::error!(error = %e, "Could not parse current locale");
-            return;
-        }
-    };
-    rust_i18n::set_locale(tags.primary_language());
+    rust_i18n::set_locale(&resolve_locale(&current));
 }

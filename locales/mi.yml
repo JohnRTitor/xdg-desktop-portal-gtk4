@@ -1,0 +1,7 @@
+allow_action: "Whakaae"
+cancel_action: "Whakakore"
+create_action: "Waihanga"
+deny_action: "Whakahē"
+name: "Ingoa"
+open_action: "Whakatuwhera"
+share_action: "Tiri"

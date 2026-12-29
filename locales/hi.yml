@@ -13,3 +13,4 @@ save_action: सहेजें
 select_application_to_open_file: फाइल “%{filename}” को खोलने के लिए एक अनुप्रयोग चुनें।
 share_action: साझा करें
 share_information: जानकारी साझा करें
+allow_action: "अनुमति दें"

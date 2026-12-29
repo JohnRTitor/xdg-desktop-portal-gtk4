@@ -13,3 +13,4 @@ save_action: Gardar
 select_application_to_open_file: Selecte un application por aperter li file «%{filename}».
 share_action: Partir
 share_information: Detallies de partite
+allow_action: "Permisser"

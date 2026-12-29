@@ -13,3 +13,4 @@ share_action: Дели
 unknown_device: Непознати уређај
 unknown_vendor: Непознати добављач
 wants_to_access_usb_devices: '%{app_id} жели да приступи следећим УСБ уређајима'
+create_action: "Направи"

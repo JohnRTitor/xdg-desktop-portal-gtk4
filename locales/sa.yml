@@ -1,0 +1,8 @@
+allow_action: "अनुमन्यताम्‌"
+cancel_action: "निरसयतु"
+choose_an_application: "अनुप्रयोगं चिनोतु"
+create_action: "Folder रचयन्तु"
+name: "नामः"
+open_action: "उद्घाटित"
+select_application_to_open_file: "%{filename} उद्घाटयितुं अनुप्रयोगं चिनोतु"
+share_action: "संविभागः"

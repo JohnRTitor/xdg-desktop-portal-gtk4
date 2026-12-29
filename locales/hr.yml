@@ -12,3 +12,4 @@ save_action: Spremi
 select_application_to_open_file: Odaberi program za otvaranje datoteke „%{filename}”.
 share_action: Dijeli
 share_information: Dijeli detalje
+create_action: "Stvori"
