@@ -1,6 +1,5 @@
 use {
     crate::locking::UnpoisonedRwLock,
-    gtk4::gio::{Settings, SettingsSchemaSource},
     std::{
         collections::HashMap,
         ffi::OsStr,
@@ -13,13 +12,11 @@ use {
 
 use crate::{
     gui::UiProxy,
-    portals::settings::aggregator::{
-        NS_GNOME_DESKTOP_INTERFACE, SettingsAggregator, SettingsState,
-    },
+    portals::settings::aggregator::{SettingsAggregator, SettingsState, installed_gsettings},
 };
 
 #[cfg(test)]
-use crate::portals::settings::aggregator::NS_FREEDESKTOP_APPEARANCE;
+use crate::portals::settings::aggregator::{NS_FREEDESKTOP_APPEARANCE, NS_GNOME_DESKTOP_INTERFACE};
 
 /// Basenames of the config targets watched through the parent `~/.config` monitor.
 ///
@@ -118,11 +115,8 @@ impl SettingsPortal {
                         glib,
                     };
 
-                    // Watch GSettings for GNOME interface changes.
-                    if let Some(source) = SettingsSchemaSource::default()
-                        && source.lookup(NS_GNOME_DESKTOP_INTERFACE, true).is_some()
-                    {
-                        let settings = Settings::new(NS_GNOME_DESKTOP_INTERFACE);
+                    // Watch every GSettings schema the aggregator publishes.
+                    for (_, settings) in installed_gsettings() {
                         settings.connect_changed(None, {
                             let tx = tx_main.clone();
                             move |_, _| {

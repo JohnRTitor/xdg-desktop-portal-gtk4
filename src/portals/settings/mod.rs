@@ -33,7 +33,8 @@
 //! generic Wayland compositors (Hyprland, Sway, River, etc.).
 //!
 //! It aggregates values from:
-//! 1. **GSettings:** Specifically `org.gnome.desktop.interface`.
+//! 1. **GSettings:** `org.gnome.desktop.interface` and the other GNOME schemas that
+//!    `xdg-desktop-portal-gtk` publishes, such as `org.gnome.desktop.wm.preferences`.
 //! 2. **GTK Settings:** `~/.config/gtk-3.0/settings.ini` and `~/.config/gtk-4.0/settings.ini`.
 //! 3. **KDE Settings:** `~/.config/kdeglobals` (for fallback values like color schemes).
 //!

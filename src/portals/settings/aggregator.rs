@@ -15,8 +15,50 @@ use crate::portals::settings::dbus::map_color_scheme;
 
 pub const NS_FREEDESKTOP_APPEARANCE: &str = "org.freedesktop.appearance";
 pub const NS_GNOME_DESKTOP_INTERFACE: &str = "org.gnome.desktop.interface";
+pub const NS_GNOME_WM_PREFERENCES: &str = "org.gnome.desktop.wm.preferences";
 pub const NS_KDE_KDEGLOBALS: &str = "org.kde.kdeglobals";
 pub const KEY_COLOR_SCHEME: &str = "color-scheme";
+
+/// `GSettings` schemas published under their own name.
+///
+/// This is the list `xdg-desktop-portal-gtk` publishes. GTK reads these
+/// namespaces through the portal in a sandbox, for example `button-layout` from
+/// `org.gnome.desktop.wm.preferences`, and falls back to built-in defaults when
+/// they are missing.
+const GSETTINGS_SCHEMAS: [&str; 10] = [
+    "org.gnome.desktop.a11y",
+    "org.gnome.desktop.a11y.interface",
+    "org.gnome.desktop.calendar",
+    "org.gnome.desktop.input-sources",
+    NS_GNOME_DESKTOP_INTERFACE,
+    "org.gnome.desktop.peripherals.mouse",
+    "org.gnome.desktop.privacy",
+    "org.gnome.desktop.sound",
+    NS_GNOME_WM_PREFERENCES,
+    "org.gnome.settings-daemon.plugins.xsettings",
+];
+
+/// Opens every schema in [`GSETTINGS_SCHEMAS`] that is installed.
+///
+/// `Settings::new` aborts the process for a missing schema, so each one is looked
+/// up first.
+pub(crate) fn installed_gsettings() -> Vec<(&'static str, Settings)> {
+    let Some(source) = SettingsSchemaSource::default() else {
+        tracing::debug!("Settings: no default GSettings schema source");
+        return Vec::new();
+    };
+    GSETTINGS_SCHEMAS
+        .into_iter()
+        .filter(|schema| {
+            let installed = source.lookup(schema, true).is_some();
+            if !installed {
+                tracing::debug!(schema, "Settings: schema not installed");
+            }
+            installed
+        })
+        .map(|schema| (schema, Settings::new(schema)))
+        .collect()
+}
 
 #[derive(Default, Debug)]
 pub struct SettingsState {
@@ -109,22 +151,15 @@ impl SettingsAggregator {
     }
 
     fn read_gsettings(state: &mut SettingsState) {
-        let Some(source) = SettingsSchemaSource::default() else {
-            tracing::debug!("Settings: no default GSettings schema source");
-            return;
-        };
-        if source.lookup(NS_GNOME_DESKTOP_INTERFACE, true).is_none() {
-            tracing::debug!(
-                schema = NS_GNOME_DESKTOP_INTERFACE,
-                "Settings: schema not installed"
-            );
-            return;
+        for (namespace, settings) in installed_gsettings() {
+            Self::read_gsettings_schema(state, namespace, &settings);
         }
+    }
 
-        let settings = Settings::new(NS_GNOME_DESKTOP_INTERFACE);
+    fn read_gsettings_schema(state: &mut SettingsState, namespace: &str, settings: &Settings) {
         let Some(schema) = settings.settings_schema() else {
             tracing::debug!(
-                schema = NS_GNOME_DESKTOP_INTERFACE,
+                schema = namespace,
                 "Settings: schema has no settings object"
             );
             return;
@@ -155,7 +190,7 @@ impl SettingsAggregator {
             let Some(v) = owned_val else {
                 continue;
             };
-            state.insert(NS_GNOME_DESKTOP_INTERFACE, key_str, v);
+            state.insert(namespace, key_str, v);
         }
     }
 
@@ -367,6 +402,34 @@ mod tests {
 
         assert_eq!(state.get(NS_FREEDESKTOP_APPEARANCE, "present"), None);
         assert_eq!(state.get(NS_GNOME_DESKTOP_INTERFACE, "absent"), None);
+    }
+
+    /// A sandboxed GTK app reads the titlebar buttons from this namespace.
+    /// Hosts without the schema have nothing to publish.
+    #[test]
+    fn installed_gsettings_schemas_keep_their_own_namespace() {
+        let mut state = SettingsState::default();
+        SettingsAggregator::read_gsettings(&mut state);
+
+        let installed = installed_gsettings();
+        for (namespace, _) in &installed {
+            assert!(
+                state.namespaces.contains_key(*namespace),
+                "{namespace} is installed but not published"
+            );
+        }
+        assert_eq!(state.namespaces.len(), installed.len());
+
+        if let Some((_, settings)) = installed
+            .iter()
+            .find(|(namespace, _)| *namespace == NS_GNOME_WM_PREFERENCES)
+        {
+            let expected = settings.string("button-layout");
+            assert_eq!(
+                state.get(NS_GNOME_WM_PREFERENCES, "button-layout"),
+                OwnedVariant::try_from(Variant::Str(expected.as_str().into())).ok()
+            );
+        }
     }
 
     /// Loading N keys into one namespace must cost one allocation per key, not
