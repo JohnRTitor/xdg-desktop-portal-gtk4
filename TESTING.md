@@ -445,7 +445,7 @@ Submits a document using a token from `PreparePrint`; with token `0` the portal 
 #### Overview
 - **Interface:** `org.freedesktop.impl.portal.Settings`
 - **Signals:** `SettingChanged(s, s, v)`
-- **Behavior:** Translates `org.gnome.desktop.interface` and `org.freedesktop.appearance` settings.
+- **Behavior:** Publishes `org.freedesktop.appearance`, `org.gnome.desktop.interface` and the other GNOME schemas that `xdg-desktop-portal-gtk` publishes, such as `org.gnome.desktop.wm.preferences`.
 
 #### Method Testing
 
